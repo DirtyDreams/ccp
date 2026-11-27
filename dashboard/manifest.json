@@ -1,0 +1,8 @@
+{
+  "name": "ccp",
+  "api": "plugin_api.py",
+  "tab": {
+    "hidden": false
+  },
+  "label": "DirtyProxy"
+}

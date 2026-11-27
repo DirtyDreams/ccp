@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "active": null,
+  "accounts": [
+    {
+      "userId": "00000000-0000-0000-0000-000000000000",
+      "userName": "example-user",
+      "name": "Example Account",
+      "email": "you@example.com",
+      "org": null,
+      "keyName": "ccp-panel",
+      "authenticatedAt": "2026-01-01T00:00:00+00:00",
+      "apiKey": "PASTE_YOUR_KEY_HERE"
+    }
+  ]
+}

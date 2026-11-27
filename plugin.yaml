@@ -1,0 +1,17 @@
+name: ccp
+kind: standalone
+version: "1.0.0"
+label: DirtyProxy
+description: >-
+  DirtyProxy — kontrolka Command Code proxy (ccp.service) w dolnym pasku Hermes Desktop:
+  stan usługi, PID, port, ostatni błąd, start/stop/restart. Bez narzędzi
+  agentowych — wtyczka UI plus cienki backend statusu.
+author: coyote
+license: MIT
+manifest_version: 2
+api_version: 1
+tags:
+  - desktop
+  - statusbar
+  - systemd
+  - proxy
