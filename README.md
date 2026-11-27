@@ -17,8 +17,14 @@ hermes plugins enable ccp
 
 | System | Status |
 |---|---|
-| Linux | pełne — usługa przez `systemctl --user` |
-| macOS | **best-effort** — brak warstwy launchd |
-| Windows | **best-effort** — brak warstwy usług Windows |
+| Linux | pełne — `systemctl --user` |
+| macOS | **best-effort** — `launchctl list` / `kickstart gui/<uid>/<label>` |
+| Windows | **best-effort** — `sc query` / `sc start` / `sc stop`; `MainPID` zostaje puste |
 
-Kryterium wsparcia: moduł importuje się i serwer wtyczki startuje. Reszta jest best-effort.
+Kryterium wsparcia, sprawdzane w CI na macierzy `ubuntu-latest` / `macos-latest` / `windows-latest`:
+
+```sh
+python verify/portability.py
+```
+
+Trzy kroki: moduł się importuje i eksportuje `register()`, router dashboardu powstaje, `status` odpowiada bez wyjątku. Reszta jest best-effort.
