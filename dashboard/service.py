@@ -21,11 +21,13 @@ zwraca 401, więc token nigdy nie jest potrzebny, żeby powiedzieć „serwer ż
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
 import shutil
 import socket
 import subprocess
+import sys
 import threading
 import time
 from contextlib import contextmanager
@@ -35,6 +37,18 @@ from pathlib import Path
 from typing import Any, Callable, Iterable
 
 import usage
+
+_HERE = Path(__file__).resolve().parent
+_BACKEND_MODULE = "hermes_dashboard_plugin_ccp_service_backend"
+if _BACKEND_MODULE in sys.modules:
+    service_backend = sys.modules[_BACKEND_MODULE]
+else:
+    _spec = importlib.util.spec_from_file_location(_BACKEND_MODULE, _HERE / "service_backend.py")
+    if _spec is None or _spec.loader is None:  # pragma: no cover
+        raise ImportError(f"nie można załadować {_HERE / 'service_backend.py'}")
+    service_backend = importlib.util.module_from_spec(_spec)
+    sys.modules[_BACKEND_MODULE] = service_backend
+    _spec.loader.exec_module(service_backend)
 
 UNIT_DEFAULT = "ccp.service"
 PORT_DEFAULT = 8099
@@ -135,28 +149,13 @@ def run_command(args: Iterable[str], timeout: float = 15.0) -> tuple[bool, str, 
 
 
 def systemctl_show(unit: str) -> str | None:
-    """Surowy ``systemctl --user show`` albo ``None``, gdy unit nie istnieje."""
+    """Stan usługi z backendu bieżącego systemu, w formacie ``systemctl show``."""
 
-    if shutil.which("systemctl") is None:
-        return None
-    # Krótki timeout: `/status` jest na ścieżce pollu co 10 s, a zawieszony
-    # systemd użytkownika nie może zamrozić okna na 15 s.
-    ok, out, _err = run_command(
-        ["systemctl", "--user", "show", unit, "-p", ",".join(SHOW_PROPERTIES)], timeout=5.0
-    )
-    if not ok or not out.strip():
-        return None
-    return out
+    return service_backend.show(unit, run_command, SHOW_PROPERTIES)
 
 
 def read_journal(unit: str, lines: int = 8) -> str:
-    if shutil.which("journalctl") is None:
-        return ""
-    ok, out, _err = run_command(
-        ["journalctl", "--user", "-u", unit, "-n", str(lines), "--no-pager", "-o", "cat"],
-        timeout=2.0,
-    )
-    return out if ok else ""
+    return service_backend.journal(unit, run_command, lines)
 
 
 def probe_port(port: int, host: str = HOST_DEFAULT, timeout: float = 0.5) -> bool:
@@ -346,17 +345,9 @@ def status_payload(
 
 
 def collect_status(settings: Settings | None = None) -> dict[str, Any]:
-    """Żywy odczyt: jedno ``systemctl show``, jedna próbka portu, journal gdy błąd."""
+    """Żywy odczyt: jedno ``show`` z backendu, jedna próbka portu, journal gdy błąd."""
 
     settings = settings or load_settings()
-
-    if shutil.which("systemctl") is None:
-        return status_payload(
-            settings,
-            info=None,
-            port_listening=False,
-            unavailable_reason="brak systemctl w PATH",
-        )
 
     show = systemctl_show(settings.unit)
     if show is None:
@@ -364,7 +355,7 @@ def collect_status(settings: Settings | None = None) -> dict[str, Any]:
             settings,
             info=None,
             port_listening=False,
-            unavailable_reason=f"nie ma unitu {settings.unit} w systemd użytkownika",
+            unavailable_reason=f"nie ma usługi {service_backend.label(settings.unit)} ({service_backend.family()})",
         )
 
     info = parse_show(show)
@@ -412,16 +403,16 @@ def _start_locked(
     sleep: Callable[[float], None],
     clock: Callable[[], float],
 ) -> dict[str, Any]:
-    ok, _out, err = run_command(["systemctl", "--user", "start", settings.unit])
+    ok, err = service_backend.action(settings.unit, "start", run_command)
     if not ok:
         status = collect_status(settings)
         if status.get("state") != "unavailable":
             status["state"] = "error"
             status["actions"] = actions_for("error")
-        # Powód z systemctl ma pierwszeństwo; komunikat z derive_state zostaje,
-        # gdy stderr jest pusty (np. unit nie istnieje).
+        # Powód z backendu ma pierwszeństwo; komunikat z derive_state zostaje,
+        # gdy stderr jest pusty (np. usługi nie ma).
         status["last_error"] = (
-            _last_meaningful_line(err) or status.get("last_error") or "systemctl start nie powiódł się"
+            _last_meaningful_line(err) or status.get("last_error") or "start nie powiódł się"
         )
         return {"ok": False, "status": status}
 
@@ -450,14 +441,14 @@ def _stop_locked(
     sleep: Callable[[float], None],
     clock: Callable[[], float],
 ) -> dict[str, Any]:
-    ok, _out, err = run_command(["systemctl", "--user", "stop", settings.unit])
+    ok, err = service_backend.action(settings.unit, "stop", run_command)
     if not ok:
         status = collect_status(settings)
         if status.get("state") != "unavailable":
             status["state"] = "error"
             status["actions"] = actions_for("error")
         status["last_error"] = (
-            _last_meaningful_line(err) or status.get("last_error") or "systemctl stop nie powiódł się"
+            _last_meaningful_line(err) or status.get("last_error") or "stop nie powiódł się"
         )
         return {"ok": False, "status": status}
 
